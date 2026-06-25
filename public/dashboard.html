@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Interceptador - Dashboard</title>
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --panel: #252526;
+    --border: #3a3a3a;
+    --text: #d4d4d4;
+    --muted: #8a8a8a;
+    --accent: #569cd6;
+    --get: #4ec9b0;
+    --post: #dcdcaa;
+    --put: #c586c0;
+    --delete: #f44747;
+    --patch: #ce9178;
+    --s2: #4ec9b0;
+    --s3: #569cd6;
+    --s4: #d7ba7d;
+    --s5: #f44747;
+    --danger: #f44747;
+    --ok: #4ec9b0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Consolas, 'Segoe UI', monospace; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0; color: var(--accent); font-weight: 600; }
+  #status-dot { width: 9px; height: 9px; border-radius: 50%; background: #f44747; display: inline-block; }
+  #status-dot.online { background: #4ec9b0; }
+  #count { color: var(--muted); font-size: 12px; }
+  #filter {
+    margin-left: auto; background: #1e1e1e; border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 4px; font-size: 12px; width: 280px;
+  }
+  #clear-btn {
+    background: #3a3a3a; border: 1px solid var(--border); color: var(--text); padding: 5px 12px;
+    border-radius: 4px; cursor: pointer; font-size: 12px;
+  }
+  #clear-btn:hover { background: #4a4a4a; }
+
+  .intercept-toggle { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+  .switch { position: relative; display: inline-block; width: 36px; height: 18px; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; cursor: pointer; inset: 0; background-color: #3a3a3a; border-radius: 18px; transition: .15s; }
+  .slider::before { position: absolute; content: ""; height: 14px; width: 14px; left: 2px; bottom: 2px; background-color: #bbb; border-radius: 50%; transition: .15s; }
+  .switch input:checked + .slider { background-color: #b5320077; }
+  .switch input:checked + .slider::before { transform: translateX(18px); background: #f44747; }
+
+  nav.view-tabs { display: flex; gap: 4px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
+  .view-tab {
+    background: transparent; border: none; color: var(--muted); padding: 8px 14px; cursor: pointer;
+    font-size: 12px; border-bottom: 2px solid transparent;
+  }
+  .view-tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .pending-badge {
+    background: var(--danger); color: #fff; border-radius: 9px; padding: 1px 7px; font-size: 10px; margin-left: 5px;
+  }
+
+  main { flex: 1; display: flex; overflow: hidden; position: relative; }
+  .view { display: none; flex: 1; overflow: hidden; }
+  .view.active { display: flex; }
+
+  /* ---- Historico ---- */
+  #list-pane { width: 46%; min-width: 320px; overflow-y: auto; border-right: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  thead th {
+    position: sticky; top: 0; background: var(--panel); text-align: left; padding: 6px 8px;
+    border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 500; z-index: 1;
+  }
+  tbody tr { cursor: pointer; border-bottom: 1px solid #2a2a2a; }
+  tbody tr:hover { background: #2a2d2e; }
+  tbody tr.selected { background: #094771; }
+  td { padding: 5px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+  .method { font-weight: 700; }
+  .method.GET { color: var(--get); }
+  .method.POST { color: var(--post); }
+  .method.PUT { color: var(--put); }
+  .method.DELETE { color: var(--delete); }
+  .method.PATCH { color: var(--patch); }
+  .status { font-weight: 700; }
+  .status.s2 { color: var(--s2); }
+  .status.s3 { color: var(--s3); }
+  .status.s4 { color: var(--s4); }
+  .status.s5 { color: var(--s5); }
+  .url-cell { max-width: 100%; }
+
+  #detail-pane { flex: 1; overflow-y: auto; padding: 0; }
+  #empty-state, #intercept-empty { color: var(--muted); padding: 24px; font-size: 13px; }
+
+  .detail-header { padding: 14px; border-bottom: 1px solid var(--border); }
+  .detail-header .full-url { font-size: 13px; color: var(--accent); word-break: break-all; }
+  .detail-header .meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+  .tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .tab { padding: 8px 14px; cursor: pointer; font-size: 12px; color: var(--muted); border-bottom: 2px solid transparent; }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .tab-content { padding: 14px; font-size: 12px; }
+  .tab-content pre {
+    white-space: pre-wrap; word-break: break-all; background: #181818;
+    border: 1px solid var(--border); padding: 10px; border-radius: 4px; margin: 0;
+    max-height: 60vh; overflow-y: auto;
+  }
+  .kv-row { display: flex; padding: 3px 0; border-bottom: 1px solid #2a2a2a; }
+  .kv-key { color: var(--accent); width: 220px; flex-shrink: 0; word-break: break-all; }
+  .kv-val { word-break: break-all; }
+  .badge { display: inline-block; background: #3a3a3a; padding: 1px 7px; border-radius: 3px; font-size: 11px; margin-left: 6px; }
+
+  /* ---- Interceptar ---- */
+  #intercept-view.active { flex-direction: column; }
+  #intercept-body { display: flex; flex: 1; overflow: hidden; }
+  #scope-bar { padding: 8px 14px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .scope-row { display: flex; align-items: center; gap: 14px; }
+  #scope-bar label.radio { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+  #scope-add-row { display: flex; gap: 8px; }
+  #scope-domain-input {
+    flex: 1; background: #1e1e1e; border: 1px solid var(--border); color: var(--text);
+    padding: 6px 8px; border-radius: 4px; font-family: inherit; font-size: 12px;
+  }
+  #scope-domain-input:disabled, #scope-add-domain:disabled { opacity: .4; cursor: not-allowed; }
+  #scope-add-domain {
+    background: var(--accent); color: #0d1f2c; border: none; padding: 6px 16px; border-radius: 4px;
+    cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  #scope-add-domain:hover:not(:disabled) { background: #79b7ed; }
+  #scope-domain-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 4px; }
+  .domain-chip {
+    display: flex; align-items: center; gap: 4px; background: #2d2d2d; border: 1px solid var(--border);
+    border-radius: 14px; padding: 3px 6px 3px 10px; font-size: 12px;
+  }
+  .domain-chip button { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 0 4px; line-height: 1; }
+  .domain-chip button:hover { color: var(--danger); }
+  #scope-hint { color: var(--muted); font-size: 11px; }
+  #queue-pane { width: 40%; min-width: 300px; overflow-y: auto; border-right: 1px solid var(--border); }
+  .queue-row {
+    padding: 8px 12px; border-bottom: 1px solid #2a2a2a; cursor: pointer; font-size: 12px;
+  }
+  .queue-row:hover { background: #2a2d2e; }
+  .queue-row.selected { background: #094771; }
+  .queue-kind { font-size: 10px; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; margin-right: 6px; }
+  .queue-kind.request { background: #37373d; color: #dcdcaa; }
+  .queue-kind.response { background: #37373d; color: #569cd6; }
+  .queue-url { color: var(--muted); display: block; margin-top: 2px; word-break: break-all; }
+
+  #editor-pane { flex: 1; overflow-y: auto; padding: 14px; font-size: 12px; }
+  #editor-pane label { display: block; color: var(--accent); margin: 12px 0 4px; }
+  #editor-pane input[type=text], #editor-pane input[type=number] {
+    width: 100%; background: #1e1e1e; border: 1px solid var(--border); color: var(--text);
+    padding: 6px 8px; border-radius: 4px; font-family: inherit; font-size: 12px;
+  }
+  #editor-pane textarea {
+    width: 100%; background: #1e1e1e; border: 1px solid var(--border); color: var(--text);
+    padding: 8px; border-radius: 4px; font-family: inherit; font-size: 12px; resize: vertical;
+  }
+  .editor-actions { margin-top: 16px; display: flex; gap: 8px; }
+  .btn { border: none; padding: 7px 16px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: 600; }
+  .btn-forward { background: var(--ok); color: #0d1f1c; }
+  .btn-forward:hover { background: #5fdcc6; }
+  .btn-drop { background: var(--danger); color: #fff; }
+  .btn-drop:hover { background: #ff5d5d; }
+  .btn-forward-all { background: var(--accent); color: #0d1f2c; }
+  .btn-forward-all:hover { background: #79b7ed; }
+  .readonly-field { color: var(--muted); padding: 4px 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span id="status-dot"></span>
+    <h1>Interceptador</h1>
+    <span id="count">0 requisicoes</span>
+    <label class="intercept-toggle">
+      <span class="switch"><input type="checkbox" id="intercept-toggle"><span class="slider"></span></span>
+      Interceptar
+    </label>
+    <input id="filter" type="text" placeholder="Filtrar por URL, metodo, status...">
+    <button id="clear-btn">Limpar</button>
+  </header>
+  <nav class="view-tabs">
+    <button class="view-tab active" data-view="history">Historico</button>
+    <button class="view-tab" data-view="intercept">Interceptar <span id="pending-badge" class="pending-badge" style="display:none">0</span></button>
+  </nav>
+  <main>
+    <div id="history-view" class="view active">
+      <div id="list-pane">
+        <table>
+          <thead>
+            <tr><th>#</th><th>Metodo</th><th>Status</th><th>URL</th><th>Tipo</th><th>Tam.</th><th>ms</th></tr>
+          </thead>
+          <tbody id="list-body"></tbody>
+        </table>
+      </div>
+      <div id="detail-pane">
+        <div id="empty-state">Selecione uma requisicao na lista para ver os detalhes.</div>
+      </div>
+    </div>
+    <div id="intercept-view" class="view">
+      <div id="scope-bar">
+        <div class="scope-row">
+          <label class="radio"><input type="radio" name="scope-mode" id="scope-all" value="all" checked> Todos os dominios</label>
+          <label class="radio"><input type="radio" name="scope-mode" id="scope-specific" value="specific"> Dominios especificos</label>
+        </div>
+        <div id="scope-add-row">
+          <input type="text" id="scope-domain-input" placeholder="ex: *.google.com" disabled>
+          <button id="scope-add-domain" disabled>Adicionar</button>
+        </div>
+        <div id="scope-domain-list"></div>
+        <span id="scope-hint">Com "Dominios especificos", so as requisicoes para esses hosts pausam; as demais passam direto mesmo com Interceptar ativo. Use *.dominio.com para incluir subdominios.</span>
+      </div>
+      <div id="intercept-body">
+        <div id="queue-pane"></div>
+        <div id="editor-pane">
+          <div id="intercept-empty">Ative "Interceptar" no topo. As proximas requisicoes/respostas vao pausar aqui para edicao.</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const listBody = document.getElementById('list-body');
+const detailPane = document.getElementById('detail-pane');
+const countEl = document.getElementById('count');
+const statusDot = document.getElementById('status-dot');
+const filterInput = document.getElementById('filter');
+const clearBtn = document.getElementById('clear-btn');
+const interceptToggle = document.getElementById('intercept-toggle');
+const pendingBadge = document.getElementById('pending-badge');
+const queuePane = document.getElementById('queue-pane');
+const editorPane = document.getElementById('editor-pane');
+const scopeAllRadio = document.getElementById('scope-all');
+const scopeSpecificRadio = document.getElementById('scope-specific');
+const scopeDomainInput = document.getElementById('scope-domain-input');
+const scopeAddDomainBtn = document.getElementById('scope-add-domain');
+const scopeDomainListEl = document.getElementById('scope-domain-list');
+let scopeDomains = [];
+
+let entries = [];
+let selectedId = null;
+let activeTab = 'general';
+
+let queue = [];
+let selectedInterceptId = null;
+
+// ---------- Navegacao entre views ----------
+document.querySelectorAll('.view-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.view-tab').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`${btn.dataset.view}-view`).classList.add('active');
+  });
+});
+
+// ---------- Historico ----------
+function statusClass(status) {
+  if (!status) return '';
+  if (status >= 500) return 's5';
+  if (status >= 400) return 's4';
+  if (status >= 300) return 's3';
+  return 's2';
+}
+
+function shortContentType(headers) {
+  if (!headers) return '';
+  const ct = headers['content-type'] || '';
+  return ct.split(';')[0];
+}
+
+function matchesFilter(e, q) {
+  if (!q) return true;
+  q = q.toLowerCase();
+  return (
+    e.url.toLowerCase().includes(q) ||
+    e.method.toLowerCase().includes(q) ||
+    String(e.statusCode || '').includes(q)
+  );
+}
+
+function renderList() {
+  const q = filterInput.value.trim();
+  listBody.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for (const e of entries) {
+    if (!matchesFilter(e, q)) continue;
+    const tr = document.createElement('tr');
+    if (e.id === selectedId) tr.classList.add('selected');
+    tr.dataset.id = e.id;
+    tr.innerHTML = `
+      <td>${e.id}</td>
+      <td class="method ${e.method}">${e.method}</td>
+      <td class="status ${statusClass(e.statusCode)}">${e.statusCode || '...'}</td>
+      <td class="url-cell" title="${escapeHtml(e.url)}">${escapeHtml(e.url)}</td>
+      <td>${escapeHtml(shortContentType(e.responseHeaders))}</td>
+      <td>${e.responseBody ? formatSize(e.responseBody.size) : ''}</td>
+      <td>${e.durationMs != null ? e.durationMs : ''}</td>
+    `;
+    tr.addEventListener('click', () => selectEntry(e.id));
+    frag.appendChild(tr);
+  }
+  listBody.appendChild(frag);
+  countEl.textContent = `${entries.length} requisicoes`;
+}
+
+function formatSize(n) {
+  if (n == null) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function prettyBody(body) {
+  if (!body || body.size === 0) return '(vazio)';
+  if (body.binary) return `[conteudo binario, ${formatSize(body.size)}]`;
+  let text = body.text || '';
+  try {
+    const parsed = JSON.parse(text);
+    text = JSON.stringify(parsed, null, 2);
+  } catch {}
+  return text;
+}
+
+function renderHeaders(headers) {
+  if (!headers) return '<div class="kv-row"><span class="kv-val">(nenhum)</span></div>';
+  return Object.entries(headers).map(([k, v]) =>
+    `<div class="kv-row"><span class="kv-key">${escapeHtml(k)}</span><span class="kv-val">${escapeHtml(v)}</span></div>`
+  ).join('');
+}
+
+function selectEntry(id) {
+  selectedId = id;
+  activeTab = 'general';
+  renderList();
+  renderDetail();
+}
+
+function renderDetail() {
+  const e = entries.find((x) => x.id === selectedId);
+  if (!e) {
+    detailPane.innerHTML = '<div id="empty-state">Selecione uma requisicao na lista para ver os detalhes.</div>';
+    return;
+  }
+
+  const tabs = ['general', 'reqheaders', 'reqbody', 'resheaders', 'resbody'];
+  const labels = {
+    general: 'Geral',
+    reqheaders: 'Headers (Req)',
+    reqbody: 'Body (Req)',
+    resheaders: 'Headers (Res)',
+    resbody: 'Body (Res)'
+  };
+
+  let content = '';
+  if (activeTab === 'general') {
+    content = `
+      <div class="kv-row"><span class="kv-key">Metodo</span><span class="kv-val">${e.method}</span></div>
+      <div class="kv-row"><span class="kv-key">URL</span><span class="kv-val">${escapeHtml(e.url)}</span></div>
+      <div class="kv-row"><span class="kv-key">Status</span><span class="kv-val">${e.statusCode || '(pendente)'}</span></div>
+      <div class="kv-row"><span class="kv-key">Horario</span><span class="kv-val">${e.timestamp}</span></div>
+      <div class="kv-row"><span class="kv-key">Duracao</span><span class="kv-val">${e.durationMs != null ? e.durationMs + ' ms' : ''}</span></div>
+      <div class="kv-row"><span class="kv-key">Tamanho req.</span><span class="kv-val">${e.requestBody ? formatSize(e.requestBody.size) : ''}</span></div>
+      <div class="kv-row"><span class="kv-key">Tamanho resp.</span><span class="kv-val">${e.responseBody ? formatSize(e.responseBody.size) : ''}</span></div>
+    `;
+  } else if (activeTab === 'reqheaders') {
+    content = renderHeaders(e.requestHeaders);
+  } else if (activeTab === 'reqbody') {
+    content = `<pre>${escapeHtml(prettyBody(e.requestBody))}</pre>`;
+  } else if (activeTab === 'resheaders') {
+    content = renderHeaders(e.responseHeaders);
+  } else if (activeTab === 'resbody') {
+    content = `<pre>${escapeHtml(prettyBody(e.responseBody))}</pre>`;
+  }
+
+  detailPane.innerHTML = `
+    <div class="detail-header">
+      <div class="method ${e.method}">${e.method}</div>
+      <div class="full-url">${escapeHtml(e.url)}</div>
+      <div class="meta">
+        <span class="status ${statusClass(e.statusCode)}">${e.statusCode || '...'}</span>
+        <span class="badge">${e.durationMs != null ? e.durationMs + ' ms' : ''}</span>
+      </div>
+    </div>
+    <div class="tabs">
+      ${tabs.map((t) => `<div class="tab ${t === activeTab ? 'active' : ''}" data-tab="${t}">${labels[t]}</div>`).join('')}
+    </div>
+    <div class="tab-content">${content}</div>
+  `;
+
+  detailPane.querySelectorAll('.tab').forEach((el) => {
+    el.addEventListener('click', () => {
+      activeTab = el.dataset.tab;
+      renderDetail();
+    });
+  });
+}
+
+filterInput.addEventListener('input', renderList);
+
+clearBtn.addEventListener('click', () => {
+  sendWs({ type: 'clear' });
+});
+
+interceptToggle.addEventListener('change', () => {
+  sendWs({ type: 'set-intercept', enabled: interceptToggle.checked });
+});
+
+// ---------- Escopo ----------
+function updateScopeUiEnabled() {
+  const enabled = scopeSpecificRadio.checked;
+  scopeDomainInput.disabled = !enabled;
+  scopeAddDomainBtn.disabled = !enabled;
+}
+
+function renderScopeList() {
+  scopeDomainListEl.innerHTML = '';
+  for (const domain of scopeDomains) {
+    const chip = document.createElement('span');
+    chip.className = 'domain-chip';
+    chip.innerHTML = `${escapeHtml(domain)} <button type="button">&times;</button>`;
+    chip.querySelector('button').addEventListener('click', () => {
+      scopeDomains = scopeDomains.filter((d) => d !== domain);
+      renderScopeList();
+      sendScope();
+    });
+    scopeDomainListEl.appendChild(chip);
+  }
+}
+
+function sendScope() {
+  const mode = scopeSpecificRadio.checked ? 'specific' : 'all';
+  sendWs({ type: 'set-scope', mode, domains: scopeDomains });
+}
+
+function addScopeDomain() {
+  const v = scopeDomainInput.value.trim();
+  if (!v || scopeDomains.includes(v)) {
+    scopeDomainInput.value = '';
+    return;
+  }
+  scopeDomains.push(v);
+  scopeDomainInput.value = '';
+  renderScopeList();
+  sendScope();
+}
+
+scopeAllRadio.addEventListener('change', () => { updateScopeUiEnabled(); sendScope(); });
+scopeSpecificRadio.addEventListener('change', () => { updateScopeUiEnabled(); sendScope(); });
+scopeAddDomainBtn.addEventListener('click', addScopeDomain);
+scopeDomainInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    addScopeDomain();
+  }
+});
+
+// ---------- Interceptar ----------
+function renderQueue() {
+  pendingBadge.style.display = queue.length ? 'inline-block' : 'none';
+  pendingBadge.textContent = queue.length;
+
+  if (queue.length === 0) {
+    queuePane.innerHTML = '<div id="intercept-empty" style="padding:14px;">Nenhuma requisicao pausada no momento.</div>';
+  } else {
+    queuePane.innerHTML = `<div style="padding:8px 12px;"><button class="btn btn-forward-all" id="forward-all-btn">Forward All (${queue.length})</button></div>`;
+    for (const item of queue) {
+      const row = document.createElement('div');
+      row.className = 'queue-row' + (item.interceptId === selectedInterceptId ? ' selected' : '');
+      row.innerHTML = `
+        <span class="queue-kind ${item.kind}">${item.kind === 'request' ? 'REQ' : 'RES'}</span>
+        <span class="method ${item.method}">${item.method}</span>
+        ${item.kind === 'response' ? `<span class="badge">${item.statusCode}</span>` : ''}
+        <span class="queue-url">${escapeHtml(item.url || item.path || '')}</span>
+      `;
+      row.addEventListener('click', () => {
+        selectedInterceptId = item.interceptId;
+        renderQueue();
+        renderEditor();
+      });
+      queuePane.appendChild(row);
+    }
+    const allBtn = document.getElementById('forward-all-btn');
+    if (allBtn) {
+      allBtn.addEventListener('click', () => {
+        for (const item of queue.slice()) {
+          sendWs({ type: 'intercept-release', interceptId: item.interceptId, action: 'forward', edited: null });
+        }
+      });
+    }
+  }
+}
+
+function renderEditor() {
+  const item = queue.find((q) => q.interceptId === selectedInterceptId);
+  if (!item) {
+    editorPane.innerHTML = '<div id="intercept-empty">Selecione um item da fila para editar.</div>';
+    return;
+  }
+
+  if (item.kind === 'request') {
+    editorPane.innerHTML = `
+      <div class="readonly-field">Host: ${escapeHtml(item.host)}</div>
+      <label>Metodo</label>
+      <input type="text" id="f-method" value="${escapeHtml(item.method)}">
+      <label>Path</label>
+      <input type="text" id="f-path" value="${escapeHtml(item.path)}">
+      <label>Headers</label>
+      <textarea id="f-headers" rows="8">${escapeHtml(item.headersText)}</textarea>
+      <label>Body ${item.isBinary ? '(binario, nao editavel - ' + formatSize(item.bodySize) + ')' : ''}</label>
+      <textarea id="f-body" rows="10" ${item.isBinary ? 'disabled' : ''}>${item.isBinary ? '' : escapeHtml(item.bodyText)}</textarea>
+      <div class="editor-actions">
+        <button class="btn btn-forward" id="forward-btn">Forward</button>
+        <button class="btn btn-drop" id="drop-btn">Drop</button>
+      </div>
+    `;
+  } else {
+    editorPane.innerHTML = `
+      <div class="readonly-field">${escapeHtml(item.method)} ${escapeHtml(item.url)}</div>
+      <label>Status code</label>
+      <input type="number" id="f-status" value="${item.statusCode}">
+      <label>Headers</label>
+      <textarea id="f-headers" rows="8">${escapeHtml(item.headersText)}</textarea>
+      <label>Body ${item.isBinary ? '(binario, nao editavel - ' + formatSize(item.bodySize) + ')' : ''}</label>
+      <textarea id="f-body" rows="10" ${item.isBinary ? 'disabled' : ''}>${item.isBinary ? '' : escapeHtml(item.bodyText)}</textarea>
+      <div class="editor-actions">
+        <button class="btn btn-forward" id="forward-btn">Forward</button>
+        <button class="btn btn-drop" id="drop-btn">Drop</button>
+      </div>
+    `;
+  }
+
+  document.getElementById('forward-btn').addEventListener('click', () => {
+    const edited = item.kind === 'request'
+      ? {
+          method: document.getElementById('f-method').value,
+          path: document.getElementById('f-path').value,
+          headersText: document.getElementById('f-headers').value,
+          bodyText: item.isBinary ? null : document.getElementById('f-body').value
+        }
+      : {
+          statusCode: document.getElementById('f-status').value,
+          headersText: document.getElementById('f-headers').value,
+          bodyText: item.isBinary ? null : document.getElementById('f-body').value
+        };
+    sendWs({ type: 'intercept-release', interceptId: item.interceptId, action: 'forward', edited });
+  });
+
+  document.getElementById('drop-btn').addEventListener('click', () => {
+    sendWs({ type: 'intercept-release', interceptId: item.interceptId, action: 'drop' });
+  });
+}
+
+// ---------- WebSocket ----------
+let ws;
+function sendWs(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}`);
+
+  ws.onopen = () => statusDot.classList.add('online');
+  ws.onclose = () => {
+    statusDot.classList.remove('online');
+    setTimeout(connect, 2000);
+  };
+  ws.onerror = () => ws.close();
+
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.type === 'init') {
+      entries = msg.data;
+      renderList();
+    } else if (msg.type === 'entry') {
+      entries.push(msg.data);
+      renderList();
+    } else if (msg.type === 'cleared') {
+      entries = [];
+      selectedId = null;
+      renderList();
+      renderDetail();
+    } else if (msg.type === 'intercept-state') {
+      interceptToggle.checked = msg.enabled;
+    } else if (msg.type === 'scope-state') {
+      scopeAllRadio.checked = msg.scope.mode !== 'specific';
+      scopeSpecificRadio.checked = msg.scope.mode === 'specific';
+      scopeDomains = msg.scope.domains || [];
+      renderScopeList();
+      updateScopeUiEnabled();
+    } else if (msg.type === 'intercept-add') {
+      queue.push(msg.data);
+      renderQueue();
+      if (queue.length === 1) {
+        selectedInterceptId = msg.data.interceptId;
+        renderEditor();
+      }
+    } else if (msg.type === 'intercept-remove') {
+      queue = queue.filter((q) => q.interceptId !== msg.data.interceptId);
+      if (selectedInterceptId === msg.data.interceptId) {
+        selectedInterceptId = queue.length ? queue[0].interceptId : null;
+      }
+      renderQueue();
+      renderEditor();
+    }
+  };
+}
+connect();
+</script>
+</body>
+</html>
